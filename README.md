@@ -1029,3 +1029,86 @@ git log --oneline -n 6
 git push origin main
 
 ```
+Repozitoriyga barcha kodlarni joylashtirish va commitlarni modul bo'yicha ajratish uchun har bir qismni alohida bosqichlarda qo'shib, commit qiling. Shunda tekshiruvda ham kod fayllari ko'rinadi, ham loyiha rivojlanish bosqichlari aniq ajralib turadi.
+
+---
+
+### 1. Modul bo'yicha commitlar ketma-ketligi
+
+Har bir commit faqat bitta aniq vazifa yoki modulga tegishli bo'lsin:
+
+1. **Baza va modellar (`Token`, `Topshiriq`, `Profile`) + migratsiyalar:**
+```bash
+cd backend && python manage.py makemigrations && cd ..
+git add backend/tasks/models.py backend/tasks/migrations/
+git commit -m "feat(models): add Token, Topshiriq, and Profile models and migrations"
+
+```
+
+
+2. **Autentifikatsiya dekoratori va endpointlar (`register`, `login`, `token_talab_qilish`):**
+```bash
+git add backend/tasks/decorators.py backend/tasks/views.py backend/tasks/urls.py
+git commit -m "feat(auth): add register, login views, and token_talab_qilish decorator"
+
+```
+
+
+3. **Topshiriqlar view va 24 soatlik eslatma komandasi (`send_reminders`):**
+```bash
+git add backend/tasks/management/ backend/tasks/tests.py
+git commit -m "feat(tasks): add send_reminders management command and unit tests"
+
+```
+
+
+4. **Backend loyiha sozlamalari va deploy fayllari:**
+```bash
+git add backend/manage.py backend/studymate_project/ backend/requirements.txt render.yaml .gitignore
+git commit -m "chore(backend): configure PostgreSQL settings, CORS, and deployment files"
+
+```
+
+
+5. **Telegram bot (`django.setup()`, `/link`, `/topshiriqlar`):**
+```bash
+git add telegram_bot/bot.py
+git commit -m "feat(bot): add Telegram bot connected to Django ORM with /link and /topshiriqlar"
+
+```
+
+
+6. **React frontend (`localStorage` token, auth formalar, topshiriqlar):**
+```bash
+git add frontend/package.json frontend/src/
+git commit -m "feat(frontend): add login, registration, task management, and authFetch"
+
+```
+
+
+7. **Yakuniy hujjat (`README.md`):**
+```bash
+git add README.md
+git commit -m "docs(readme): add live URLs, architecture notes, and verification checklist"
+
+```
+
+
+
+---
+
+### 2. Push qilishdan oldingi yakuniy tekshiruv
+
+```bash
+git log --oneline -n 10
+git ls-files backend/ frontend/ telegram_bot/ README.md
+git push origin main
+
+```
+
+Tekshiring:
+
+* `git log --oneline` da commitlar soni ko'paygani va nomlari modullar bo'yicha aniq ajralgani ko'rinsin.
+* `git ls-files` natijasida `README.md` bilan birga `migrations/*.py`, `models.py`, `views.py`, `decorators.py`, `send_reminders.py`, `bot.py` va React fayllari ro'yxatda chiqsin.
+
+Qaysi modulni (`backend`, `telegram_bot` yoki `frontend`) commit qilishda xatolik yoki ziddiyat yuz berayotgan bo'lsa, o'sha buyruqni yuboring — birgalikda to'g'rilaymiz.
