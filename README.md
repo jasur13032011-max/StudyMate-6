@@ -189,3 +189,496 @@ Qaysi qismni (`backend` migratsiya/sozlamalari, `telegram_bot/bot.py` yoki `fron
 - [ ] `send_reminders` komandasi (qo'lda yoki `cron` orqali) 24 soat ichidagi bajarilmagan topshiriqlar uchun eslatma yuboradi.
 
 ```
+Repozitoriyga kod va migratsiya fayllarini qo'shish hamda commit tarixini boyitish uchun har bir qismni alohida fayllarga ajratib, bosqichma-bosqich commit qilish eng ishonchli yo'l. Quyida avvalgi suhbatlarda muhokama qilingan StudyMate loyihasining **React frontend fayllari (`client.js`, `LoginForm.jsx`, `RegisterForm.jsx`, `App.jsx`)** hamda **migratsiyalar va commitlarni ko'paytirish tartibi** keltirilgan.
+
+---
+
+### 1. Frontend fayllari (`frontend/src/`)
+
+#### `frontend/src/api/client.js`
+
+```javascript
+const API_BASE = (
+  import.meta.env?.VITE_API_BASE ||
+  process.env?.REACT_APP_API_BASE ||
+  "http://localhost:8000"
+).replace(/\/+$/, "");
+
+const TOKEN_KEY = "studymate_token";
+
+export function getToken() {
+  return localStorage.getItem(TOKEN_KEY);
+}
+
+export function setToken(token) {
+  localStorage.setItem(TOKEN_KEY, token);
+}
+
+export function clearToken() {
+  localStorage.removeItem(TOKEN_KEY);
+}
+
+export async function parseJsonSafe(response) {
+  try {
+    return await response.json();
+  } catch {
+    return null;
+  }
+}
+
+export async function authFetch(endpoint, options = {}) {
+  const token = getToken();
+  const headers = {
+    "Content-Type": "application/json",
+    ...(options.headers || {}),
+  };
+
+  if (token) {
+    headers["Authorization"] = `Token ${token}`;
+  }
+
+  const response = await fetch(`${API_BASE}${endpoint}`, {
+    ...options,
+    headers,
+  });
+
+  if (response.status === 401) {
+    clearToken();
+  }
+
+  return response;
+}
+
+```
+
+#### `frontend/src/components/LoginForm.jsx`
+
+```jsx
+import { useState } from "react";
+import { parseJsonSafe, setToken } from "../api/client";
+
+const API_BASE = (
+  import.meta.env?.VITE_API_BASE ||
+  process.env?.REACT_APP_API_BASE ||
+  "http://localhost:8000"
+).replace(/\/+$/, "");
+
+export default function LoginForm({ onLoginSuccess, onSwitchToRegister }) {
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  async function handleSubmit(e) {
+    e.preventDefault();
+    setError("");
+    setLoading(true);
+
+    try {
+      const res = await fetch(`${API_BASE}/api/login/`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password }),
+      });
+
+      const data = await parseJsonSafe(res);
+
+      if (!res.ok) {
+        setError(data?.detail || "Kirishda xatolik yuz berdi.");
+        return;
+      }
+
+      if (!data?.token) {
+        setError("Serverdan token qaytmadi.");
+        return;
+      }
+
+      setToken(data.token);
+      onLoginSuccess?.(data);
+    } catch {
+      setError("Server bilan bog'lanib bo'lmadi.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <form onSubmit={handleSubmit}>
+      <h2>StudyMate — Kirish</h2>
+      {error && <p style={{ color: "crimson" }}>{error}</p>}
+
+      <div>
+        <label htmlFor="login-username">Foydalanuvchi nomi</label>
+        <input
+          id="login-username"
+          type="text"
+          value={username}
+          onChange={(e) => setUsername(e.target.value)}
+          required
+        />
+      </div>
+
+      <div>
+        <label htmlFor="login-password">Parol</label>
+        <input
+          id="login-password"
+          type="password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          required
+        />
+      </div>
+
+      <button type="submit" disabled={loading}>
+        {loading ? "Kirilmoqda..." : "Kirish"}
+      </button>
+
+      {onSwitchToRegister && (
+        <p>
+          Akkauntingiz yo'qmi?{" "}
+          <button type="button" onClick={onSwitchToRegister}>
+            Ro'yxatdan o'tish
+          </button>
+        </p>
+      )}
+    </form>
+  );
+}
+
+```
+
+#### `frontend/src/components/RegisterForm.jsx`
+
+```jsx
+import { useState } from "react";
+import { parseJsonSafe, setToken } from "../api/client";
+
+const API_BASE = (
+  import.meta.env?.VITE_API_BASE ||
+  process.env?.REACT_APP_API_BASE ||
+  "http://localhost:8000"
+).replace(/\/+$/, "");
+
+export default function RegisterForm({ onRegisterSuccess, onSwitchToLogin }) {
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  async function handleSubmit(e) {
+    e.preventDefault();
+    setError("");
+    setLoading(true);
+
+    try {
+      const res = await fetch(`${API_BASE}/api/register/`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password }),
+      });
+
+      const data = await parseJsonSafe(res);
+
+      if (!res.ok) {
+        setError(data?.detail || "Ro'yxatdan o'tishda xatolik yuz berdi.");
+        return;
+      }
+
+      if (data?.token) {
+        setToken(data.token);
+      }
+
+      onRegisterSuccess?.(data);
+    } catch {
+      setError("Server bilan bog'lanib bo'lmadi.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <form onSubmit={handleSubmit}>
+      <h2>StudyMate — Ro'yxatdan o'tish</h2>
+      {error && <p style={{ color: "crimson" }}>{error}</p>}
+
+      <div>
+        <label htmlFor="reg-username">Foydalanuvchi nomi</label>
+        <input
+          id="reg-username"
+          type="text"
+          value={username}
+          onChange={(e) => setUsername(e.target.value)}
+          required
+        />
+      </div>
+
+      <div>
+        <label htmlFor="reg-password">Parol (kamida 6 belgi)</label>
+        <input
+          id="reg-password"
+          type="password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          minLength={6}
+          required
+        />
+      </div>
+
+      <button type="submit" disabled={loading}>
+        {loading ? "Yaratilmoqda..." : "Ro'yxatdan o'tish"}
+      </button>
+
+      {onSwitchToLogin && (
+        <p>
+          Akkauntingiz bormi?{" "}
+          <button type="button" onClick={onSwitchToLogin}>
+            Kirish
+          </button>
+        </p>
+      )}
+    </form>
+  );
+}
+
+```
+
+#### `frontend/src/App.jsx`
+
+```jsx
+import { useCallback, useEffect, useState } from "react";
+import { authFetch, clearToken, getToken, parseJsonSafe } from "./api/client";
+import LoginForm from "./components/LoginForm";
+import RegisterForm from "./components/RegisterForm";
+
+export default function App() {
+  const [isAuthenticated, setIsAuthenticated] = useState(() => Boolean(getToken()));
+  const [authMode, setAuthMode] = useState("login");
+  const [topshiriqlar, setTopshiriqlar] = useState([]);
+  const [sarlavha, setSarlavha] = useState("");
+  const [linkKodi, setLinkKodi] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+
+  const fetchTopshiriqlar = useCallback(async (signal) => {
+    setLoading(true);
+    setError("");
+
+    try {
+      const res = await authFetch("/api/topshiriqlar/", { signal });
+
+      if (res.status === 401) {
+        setIsAuthenticated(false);
+        setTopshiriqlar([]);
+        return;
+      }
+
+      const data = await parseJsonSafe(res);
+      if (!res.ok) {
+        setError(data?.detail || `Xatolik yuz berdi (kod: ${res.status}).`);
+        return;
+      }
+
+      setTopshiriqlar(Array.isArray(data?.topshiriqlar) ? data.topshiriqlar : []);
+    } catch (err) {
+      if (err.name !== "AbortError") {
+        setError("Server bilan bog'lanishda xatolik yuz berdi.");
+      }
+    } finally {
+      if (!signal?.aborted) {
+        setLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+
+    const controller = new AbortController();
+    fetchTopshiriqlar(controller.signal);
+    return () => controller.abort();
+  }, [isAuthenticated, fetchTopshiriqlar]);
+
+  async function handleAddTask(e) {
+    e.preventDefault();
+    const trimmed = sarlavha.trim();
+    if (!trimmed) return;
+
+    setSubmitting(true);
+    setError("");
+
+    try {
+      const res = await authFetch("/api/topshiriqlar/", {
+        method: "POST",
+        body: JSON.stringify({ sarlavha: trimmed }),
+      });
+
+      if (res.status === 401) {
+        setIsAuthenticated(false);
+        setTopshiriqlar([]);
+        return;
+      }
+
+      const data = await parseJsonSafe(res);
+      if (!res.ok) {
+        setError(data?.detail || "Topshiriq qo'shishda xatolik.");
+        return;
+      }
+
+      setSarlavha("");
+      if (data?.id) {
+        setTopshiriqlar((prev) => [data, ...prev]);
+      } else {
+        await fetchTopshiriqlar();
+      }
+    } catch {
+      setError("Topshiriq yuborishda xatolik yuz berdi.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleGenerateLinkCode() {
+    setError("");
+    try {
+      const res = await authFetch("/api/telegram/link-code/", { method: "POST" });
+      if (res.status === 401) {
+        setIsAuthenticated(false);
+        return;
+      }
+      const data = await parseJsonSafe(res);
+      if (!res.ok) {
+        setError(data?.detail || "Kod yaratib bo'lmadi.");
+        return;
+      }
+      setLinkKodi(data?.link_kodi || "");
+    } catch {
+      setError("Telegram bog'lash kodini olishda xatolik.");
+    }
+  }
+
+  function handleLogout() {
+    clearToken();
+    setIsAuthenticated(false);
+    setTopshiriqlar([]);
+    setLinkKodi("");
+    setError("");
+  }
+
+  if (!isAuthenticated) {
+    if (authMode === "register") {
+      return (
+        <RegisterForm
+          onRegisterSuccess={() => {
+            setError("");
+            setIsAuthenticated(Boolean(getToken()));
+          }}
+          onSwitchToLogin={() => {
+            setError("");
+            setAuthMode("login");
+          }}
+        />
+      );
+    }
+
+    return (
+      <LoginForm
+        onLoginSuccess={() => {
+          setError("");
+          setIsAuthenticated(true);
+        }}
+        onSwitchToRegister={() => {
+          setError("");
+          setAuthMode("register");
+        }}
+      />
+    );
+  }
+
+  return (
+    <div>
+      <header>
+        <h1>StudyMate — Topshiriqlar</h1>
+        <button type="button" onClick={handleGenerateLinkCode}>
+          Telegram bog'lash kodi
+        </button>
+        <button type="button" onClick={handleLogout}>
+          Chiqish
+        </button>
+      </header>
+
+      {linkKodi && (
+        <p>
+          Botga yuboring: <code>/link {linkKodi}</code>
+        </p>
+      )}
+
+      <form onSubmit={handleAddTask}>
+        <input
+          type="text"
+          placeholder="Yangi topshiriq sarlavhasi..."
+          value={sarlavha}
+          onChange={(e) => setSarlavha(e.target.value)}
+          required
+        />
+        <button type="submit" disabled={submitting}>
+          {submitting ? "Qo'shilmoqda..." : "Qo'shish"}
+        </button>
+      </form>
+
+      {loading && <p>Yuklanmoqda...</p>}
+      {error && <p style={{ color: "crimson" }}>{error}</p>}
+
+      {!loading && !error && topshiriqlar.length === 0 && (
+        <p>Hozircha topshiriqlar yo'q.</p>
+      )}
+
+      <ul>
+        {topshiriqlar.map((item) => (
+          <li key={item.id}>
+            {item.sarlavha} {item.bajarildi ? "✓" : ""}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+```
+
+---
+
+### 2. Migratsiyalar va ko'p commitli push tartibi
+
+Migratsiya fayli mavjudligini va har bir qism alohida commit bo'lganini ta'minlash uchun quyidagi ketma-ketlikni bajaring:
+
+```bash
+# 1. Migratsiyalarni yaratish (backend papkasida)
+cd backend
+python manage.py makemigrations
+cd ..
+
+# 2. Har bir qismni alohida commit qilish
+git add .gitignore backend/tasks/models.py backend/tasks/migrations/
+git commit -m "feat(models): add Token, Topshiriq, and Profile models with migrations"
+
+git add backend/tasks/decorators.py backend/tasks/views.py backend/tasks/urls.py
+git commit -m "feat(api): add auth endpoints, token decorator, and user-scoped tasks"
+
+git add backend/tasks/management/ backend/studymate_project/ backend/requirements.txt backend/tasks/tests.py
+git commit -m "feat(backend): add reminder command, production settings, and tests"
+
+git add telegram_bot/bot.py
+git commit -m "feat(bot): add Django-connected Telegram bot with /link and /topshiriqlar"
+
+git add frontend/
+git commit -m "feat(frontend): add login, registration, task creation, and authFetch"
+
+git add README.md
+git commit -m "docs: update README with live links and verification checklist"
+
+git status
+git log --oneline -n 6
+git push origin main
+
+```
