@@ -128,7 +128,56 @@ StudyMate — talabalar topshiriqlarini boshqarish tizimi. Loyiha **Django** (We
 - `frontend/` — React ilova (`localStorage` token saqlash, ro'yxatdan o'tish, kirish, topshiriq qo'shish va ko'rish).
 - `telegram_bot/bot.py` — `django.setup()` orqali Django ORM'ga ulangan Background Worker (`/start`, `/link KOD`, `/topshiriqlar`).
 
-## Yakuniy sinov ro'yxati (Final Verification Checklist)
+## Yakuniy sinov ro'yxati (Final Verification Checklist)\
+50/100 natija o'qituvchi fikrida aniq ko'rsatilgan sabab bilan bog'liq: `README.md` mazmuni yaxshi bo'lsa-da, repozitoriyga hali **haqiqiy kod fayllari va migratsiyalar** commit qilinmagan (faqat `README.md` va 2 ta commit bor). Kamida **75/100** ball olish uchun AI va o'qituvchi tekshiruvi repozitoriy ichida ishlaydigan kodni ko'rishi kerak.
+
+---
+
+### Nima uchun 50/100 bo'ldi va nimani to'g'irlash kerak?
+
+1. **Faqat `README.md` borligi:** Tekshiruv tizimi `backend/`, `frontend/` va `telegram_bot/` papkalaridagi fayllarni (`models.py`, `views.py`, `decorators.py`, migratsiyalar, React manba/build sozlamalari, `bot.py`) qidiradi. Hujjatning o'zi kod o'rnini bosmaydi.
+2. **Kam commitlar (2 ta):** Butun loyihani bitta-ikkita katta urinishda emas, har bir modul bo'yicha alohida commitlarga ajratish tarixni o'qishni osonlashtiradi.
+3. **Uchala qismning bir xil PostgreSQL'ga ulanishi:** Web Service (Django) va Background Worker (Telegram bot) bitta `DATABASE_URL` / `POSTGRES_*` konfiguratsiyasiga tayanishi kerak.
+
+---
+
+### 75+ ballga chiqish uchun 4 kunlik amaliy reja
+
+* **1-kun — Backend va migratsiyalar (`backend/`):**
+* `Token`, `Topshiriq` va `Profile` modellarini yakunlang, `makemigrations` orqali migratsiya fayllarini yarating va repo'ga qo'shing (`.gitignore` migratsiyalarni bloklamasin).
+* `register`, `login`, `topshiriqlar` endpointlari, `token_talab_qilish` dekoratori (`Token.DoesNotExist` -> `401`) va `send_reminders` komandasini alohida fayllarga ajrating.
+* Production `settings.py` da `ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS` va `DATABASE_URL` / `POSTGRES_*` ulanishini sozlang.
+
+
+* **2-kun — Telegram bot Background Worker (`telegram_bot/`):**
+* `telegram_bot/bot.py` ichida `django.setup()` ni model importlaridan oldin chaqiring.
+* `/link KOD` (`telegram_chat_id` yozish, `link_kodi` ni `None` qilish) va `/topshiriqlar` (bog'lanmagan holatda tushunarli xabar, bog'langan holatda bajarilmagan topshiriqlar) oqimlarini sinang.
+
+
+* **3-kun — React Frontend (`frontend/`):**
+* Ro'yxatdan o'tish, kirish (`localStorage` token + `Authorization` header) va topshiriq qo'shish/ko'rish oynalarini tayyorlang.
+* Production API manzilini muhit o'zgaruvchisi orqali oling va `npm run build` muvaffaqiyatli o'tishini tekshiring.
+
+
+* **4-kun — Deploy, kichik commitlar va yakuniy tekshiruv:**
+* Hostingda PostgreSQL, Web Service (Django), Static Site (React) va Background Worker (Bot) ni ishga tushiring.
+* O'zgarishlarni bosqichma-bosqich commit qilib `push` bajaring va jonli muhitda barcha talablarni qayta sinovdan o'tkazing.
+
+
+
+---
+
+### Git'ga push qilishdan oldingi tezkor tekshiruv
+
+```bash
+git status
+git log --oneline -n 5
+
+```
+
+`git status` natijasida `README.md` dan tashqari `backend/`, `frontend/` va `telegram_bot/` fayllari ham kuzatilayotganiga (tracked) ishonch hosil qiling.
+
+Qaysi qismni (`backend` migratsiya/sozlamalari, `telegram_bot/bot.py` yoki `frontend` build/so'rovlar) birinchi bo'lib repozitoriyga joylashtirishni rejalashtiryapsiz?
 
 - [ ] Django backend haqiqiy hostingda **Web Service** sifatida ishlayapti va migratsiyalar qo'llangan.
 - [ ] React frontend haqiqiy hostingda **statik build** sifatida deploy qilingan va `VITE_API_BASE` / `REACT_APP_API_BASE` to'g'ri sozlangan.
