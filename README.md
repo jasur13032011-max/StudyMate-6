@@ -1112,3 +1112,83 @@ Tekshiring:
 * `git ls-files` natijasida `README.md` bilan birga `migrations/*.py`, `models.py`, `views.py`, `decorators.py`, `send_reminders.py`, `bot.py` va React fayllari ro'yxatda chiqsin.
 
 Qaysi modulni (`backend`, `telegram_bot` yoki `frontend`) commit qilishda xatolik yoki ziddiyat yuz berayotgan bo'lsa, o'sha buyruqni yuboring — birgalikda to'g'rilaymiz.
+Kodlarni to'liq yuklash, alohida commitlarda saqlash, deploy qilish, sinovdan o'tkazish va sinov natijalarini `README.md` ga yozishni bitta tartibli ish oqimiga birlashtiring. Quyida har bir bosqich uchun aniq buyruqlar va shablonlar keltirilgan.
+
+---
+
+### 1. Kodlarni alohida commitlar bilan repo'ga yuklash
+
+Barcha fayllar (`backend/`, `frontend/`, `telegram_bot/`, `README.md`) lokalda tayyor bo'lgach, har bir qismni alohida commit qiling:
+
+```bash
+# 1. Modellar va migratsiyalar
+cd backend && python manage.py makemigrations && cd ..
+git add backend/tasks/models.py backend/tasks/migrations/
+git commit -m "feat(models): add Token, Topshiriq, and Profile models with migrations"
+
+# 2. Autentifikatsiya va topshiriqlar endpointlari
+git add backend/tasks/decorators.py backend/tasks/views.py backend/tasks/urls.py
+git commit -m "feat(api): add register, login, tasks endpoints, and token_talab_qilish"
+
+# 3. Eslatma komandasi, sozlamalar va testlar
+git add backend/manage.py backend/studymate_project/ backend/requirements.txt backend/tasks/management/ backend/tasks/tests.py
+git commit -m "feat(backend): add send_reminders command, production settings, and tests"
+
+# 4. Telegram bot (django.setup(), /link, /topshiriqlar)
+git add telegram_bot/bot.py
+git commit -m "feat(bot): add Telegram bot connected to Django ORM with /link and /topshiriqlar"
+
+# 5. React frontend (ro'yxatdan o'tish, kirish, topshiriq qo'shish, localStorage token)
+git add frontend/package.json frontend/src/
+git commit -m "feat(frontend): add auth forms, task creation, and token-attached requests"
+
+# 6. Deploy konfiguratsiyasi va hujjat
+git add render.yaml .gitignore README.md
+git commit -m "chore: add deployment config and initial README"
+
+git push origin main
+
+```
+
+---
+
+### 2. Deploy va jonli sinov o'tkazish
+
+1. **PostgreSQL baza:** Bitta baza yarating va uning ulanish parametrlarini (`DATABASE_URL` yoki `POSTGRES_*`) Django Web Service hamda Telegram Bot Background Worker'ga bir xil qilib kiriting.
+2. **Django Web Service:** Build vaqtida migratsiyalarni (`python manage.py migrate`) bajaring, start buyrug'ida `gunicorn` ishga tushsin. `ALLOWED_HOSTS` va `CORS_ALLOWED_ORIGINS` ga real domenlarni yozing.
+3. **React Static Build:** `VITE_API_BASE` (yoki `REACT_APP_API_BASE`) ga backend URL'ini bering, `npm run build` qiling va statik saytni deploy qiling.
+4. **Telegram Bot (Background Worker):** HTTP Web Service emas, **Background Worker** sifatida `python telegram_bot/bot.py` buyrug'i bilan ishga tushiring.
+5. **Haqiqiy sinovlar (natijalarini yozib oling):**
+* **Ro'yxatdan o'tish va kirish:** Web saytda yangi foydalanuvchi yaratish (`201`) va kirish (`200`), `localStorage`'da token saqlanishi.
+* **Topshiriq qo'shish va ko'rish:** Web saytda topshiriq qo'shish (`POST /api/topshiriqlar/`) va ro'yxatda ko'rinishi (`GET /api/topshiriqlar/`), noto'g'ri/mavjud bo'lmagan tokenda `401` qaytishi.
+* **Telegram bot (`/link` va `/topshiriqlar`):** Bog'lanmagan akkauntda `/topshiriqlar` bosilganda ogohlantirish xabari chiqishi; web saytdagi kod bilan `/link KOD` yuborilganda bog'lanish va `link_kodi` tozalanishi; `/topshiriqlar` bosilganda bajarilmagan topshiriqlar chiqishi.
+* **Eslatma komandasi (`send_reminders`):** Muddati 24 soat ichida bo'lgan bajarilmagan topshiriq uchun xabar yuborilishini tekshirish.
+
+
+
+---
+
+### 3. Sinov natijalarini `README.md` ga qo'shish va push qilish
+
+Jonli sinovlardan keyin `README.md` ga **Sinov natijalari (Test Results)** bo'limini qo'shing (sana, holat va qisqa izoh bilan) hamda alohida commit qilib push qiling:
+
+```markdown
+## Sinov natijalari (Live Test Results)
+
+- **Sana:** 2026-12-09
+- **Baza ulanishi:** Django Web Service va Telegram Bot Background Worker bir xil PostgreSQL bazasiga ulangan — **O'tdi**.
+- **Web sayt (Ro'yxatdan o'tish / Kirish / Topshiriq qo'shish):** Yangi foydalanuvchi ro'yxatdan o'tdi, login orqali token `localStorage`'ga saqlandi, yangi topshiriq qo'shildi va ro'yxatda ko'rindi — **O'tdi**.
+- **Token himoyasi (`401`):** Tokensiz yoki mavjud bo'lmagan tokendagi so'rovlar `401` holat kodi bilan qaytarildi — **O'tdi**.
+- **Telegram bot (`/link` va `/topshiriqlar`):** Bog'lanmagan holatda tushunarli xabar qaytdi; `/link KOD` hisobni bog'ladi; `/topshiriqlar` bajarilmagan topshiriqlarni ko'rsatdi — **O'tdi**.
+- **Avtomatik eslatma (`send_reminders`):** Muddati 24 soat ichidagi bajarilmagan topshiriq uchun Telegram xabari yuborildi — **O'tdi**.
+
+```
+
+```bash
+git add README.md
+git commit -m "docs(readme): record live deployment and end-to-end test results"
+git push origin main
+
+```
+
+Deploy yoki sinov bosqichida qaysi qismda xato yoki kutilmagan javob chiqdi — xato matnini yuborsangiz, darhol tuzatamiz.
