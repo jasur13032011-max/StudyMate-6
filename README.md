@@ -702,6 +702,276 @@ git commit -m "feat(models): add Token, Topshiriq, and Profile models and migrat
 
 git add backend/tasks/decorators.py backend/tasks/views.py backend/tasks/urls.py
 git commit -m "feat(api): add auth endpoints, token decorator, and user-scoped tasks"
+Sabab o'zgarmadi: `README.md` mazmuni yaxshi baholangan, lekin GitHub repozitoriyning o'zida hali **`backend/`, `frontend/` va `telegram_bot/` kod fayllari hamda migratsiyalar** yo'q va commitlar faqat 2 ta.
+
+Avvalgi javoblarda kodlarning ko'pi keltirilgan bo'lsa-da, **Django loyihasining asosiy `settings.py`, `urls.py`, `wsgi.py`, `manage.py` hamda `frontend/package.json` va `render.yaml**` fayllari hali to'liq berilmagan edi. Quyida aynan shu yetishmayotgan fayllar va repozitoriyga push qilishning eng aniq tekshiruv bosqichlari keltirilgan.
+
+---
+
+### 1. Yetishmayotgan asosiy konfiguratsiya fayllari
+
+#### `backend/manage.py`
+
+```python
+#!/usr/bin/env python
+import os
+import sys
+
+
+def main():
+    os.environ.setdefault("DJANGO_SETTINGS_MODULE", "studymate_project.settings")
+    try:
+        from django.core.management import execute_from_command_line
+    except ImportError as exc:
+        raise ImportError(
+            "Django o'rnatilmagan yoki virtual muhit faollashtirilmagan."
+        ) from exc
+    execute_from_command_line(sys.argv)
+
+
+if __name__ == "__main__":
+    main()
+
+```
+
+#### `backend/studymate_project/settings.py`
+
+```python
+import os
+from pathlib import Path
+from urllib.parse import urlparse
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "dev-insecure-secret-key-change-in-prod")
+DEBUG = os.environ.get("DJANGO_DEBUG", "False").lower() == "true"
+
+allowed_hosts_raw = os.environ.get("ALLOWED_HOSTS", "localhost,127.0.0.1")
+ALLOWED_HOSTS = [h.strip() for h in allowed_hosts_raw.split(",") if h.strip()]
+
+INSTALLED_APPS = [
+    "django.contrib.admin",
+    "django.contrib.auth",
+    "django.contrib.contenttypes",
+    "django.contrib.sessions",
+    "django.contrib.messages",
+    "django.contrib.staticfiles",
+    "corsheaders",
+    "tasks",
+]
+
+MIDDLEWARE = [
+    "django.middleware.security.SecurityMiddleware",
+    "corsheaders.middleware.CorsMiddleware",
+    "django.contrib.sessions.middleware.SessionMiddleware",
+    "django.middleware.common.CommonMiddleware",
+    "django.middleware.csrf.CsrfViewMiddleware",
+    "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "django.contrib.messages.middleware.MessageMiddleware",
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
+]
+
+ROOT_URLCONF = "studymate_project.urls"
+
+TEMPLATES = [
+    {
+        "BACKEND": "django.template.backends.django.DjangoTemplates",
+        "DIRS": [],
+        "APP_DIRS": True,
+        "OPTIONS": {
+            "context_processors": [
+                "django.template.context_processors.request",
+                "django.contrib.auth.context_processors.auth",
+                "django.contrib.messages.context_processors.messages",
+            ],
+        },
+    },
+]
+
+WSGI_APPLICATION = "studymate_project.wsgi.application"
+
+database_url = os.environ.get("DATABASE_URL", "").strip()
+if database_url:
+    parsed = urlparse(database_url)
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": parsed.path.lstrip("/"),
+            "USER": parsed.username or "",
+            "PASSWORD": parsed.password or "",
+            "HOST": parsed.hostname or "",
+            "PORT": str(parsed.port or 5432),
+            "CONN_MAX_AGE": 60,
+        }
+    }
+else:
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": os.environ.get("POSTGRES_DB", "studymate_db"),
+            "USER": os.environ.get("POSTGRES_USER", "studymate_user"),
+            "PASSWORD": os.environ.get("POSTGRES_PASSWORD", ""),
+            "HOST": os.environ.get("POSTGRES_HOST", "localhost"),
+            "PORT": os.environ.get("POSTGRES_PORT", "5432"),
+            "CONN_MAX_AGE": 60,
+        }
+    }
+
+AUTH_PASSWORD_VALIDATORS = [
+    {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
+    {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},
+    {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
+    {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
+]
+
+LANGUAGE_CODE = "uz"
+TIME_ZONE = "Asia/Tashkent"
+USE_I18N = True
+USE_TZ = True
+STATIC_URL = "static/"
+DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+cors_origins_raw = os.environ.get("CORS_ALLOWED_ORIGINS", "http://localhost:5173,http://localhost:3000")
+CORS_ALLOWED_ORIGINS = [o.strip() for o in cors_origins_raw.split(",") if o.strip()]
+CORS_ALLOW_HEADERS = [
+    "authorization",
+    "content-type",
+]
+
+```
+
+#### `backend/studymate_project/urls.py` va `backend/studymate_project/wsgi.py`
+
+```python
+# backend/studymate_project/urls.py
+from django.contrib import admin
+from django.urls import include, path
+
+urlpatterns = [
+    path("admin/", admin.site.urls),
+    path("", include("tasks.urls")),
+]
+
+```
+
+```python
+# backend/studymate_project/wsgi.py
+import os
+from django.core.wsgi import get_wsgi_application
+
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "studymate_project.settings")
+application = get_wsgi_application()
+
+```
+
+#### `frontend/package.json` (Vite misolida)
+
+```json
+{
+  "name": "studymate-frontend",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.0",
+    "vite": "^5.4.0"
+  }
+}
+
+```
+
+#### `render.yaml` (Web Service + Background Worker + PostgreSQL uchun Blueprint)
+
+```yaml
+databases:
+  - name: studymate-db
+    databaseName: studymate_db
+    user: studymate_user
+
+services:
+  - type: web
+    name: studymate-backend
+    runtime: python
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt && python manage.py migrate
+    startCommand: gunicorn studymate_project.wsgi:application --bind 0.0.0.0:$PORT
+    envVars:
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: DJANGO_DEBUG
+        value: "False"
+      - key: ALLOWED_HOSTS
+        value: "*"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: studymate-db
+          property: connectionString
+
+  - type: worker
+    name: studymate-bot
+    runtime: python
+    buildCommand: pip install -r backend/requirements.txt
+    startCommand: python telegram_bot/bot.py
+    envVars:
+      - key: DJANGO_SETTINGS_MODULE
+        value: studymate_project.settings
+      - key: DJANGO_SECRET_KEY
+        fromService:
+          type: web
+          name: studymate-backend
+          envVarKey: DJANGO_SECRET_KEY
+      - key: DATABASE_URL
+        fromDatabase:
+          name: studymate-db
+          property: connectionString
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+
+```
+
+---
+
+### 2. Push qilishdan oldin ro'yxatdan o'tkazishni tekshirish
+
+`git add` qilgach, quyidagi buyruq bilan GitHub'ga **haqiqiy kod fayllari** yuborilayotganini tekshiring:
+
+```bash
+cd backend && python manage.py makemigrations && cd ..
+git add backend/tasks/models.py backend/tasks/migrations/
+git commit -m "feat(models): add Token, Topshiriq, and Profile models with migrations"
+
+git add backend/tasks/decorators.py backend/tasks/views.py backend/tasks/urls.py
+git commit -m "feat(api): add register, login, tasks endpoints, and token decorator"
+
+git add backend/manage.py backend/studymate_project/ backend/requirements.txt backend/tasks/tests.py backend/tasks/management/
+git commit -m "feat(backend): add project config, reminder command, tests, and requirements"
+
+git add telegram_bot/bot.py
+git commit -m "feat(bot): add Django ORM Telegram bot with /link and /topshiriqlar"
+
+git add frontend/package.json frontend/src/
+git commit -m "feat(frontend): add React auth forms, task list, and API client"
+
+git add README.md render.yaml .gitignore
+git commit -m "docs: add deployment config and update README"
+
+git ls-files
+git push origin main
+
+```
+
+`git ls-files` chiqishida `README.md` bilan birga `backend/tasks/models.py`, `backend/tasks/migrations/0001_initial.py`, `backend/tasks/views.py`, `backend/tasks/decorators.py`, `frontend/src/App.jsx` va `telegram_bot/bot.py` ko'rinishi shart.
+
+Hozir lokal papkangizda qaysi papkalar (`backend/`, `frontend/`, `telegram_bot/`) allaqachon yaratilgan va qaysi birida fayllar hali bosh?
 
 git add backend/tasks/management/ backend/studymate_project/ backend/requirements.txt backend/tasks/tests.py backend/manage.py
 git commit -m "feat(backend): add reminder command, settings, tests, and dependencies"
