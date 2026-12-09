@@ -643,7 +643,84 @@ export default function App() {
     </div>
   );
 }
+Yana bir bor xuddi shu sabab qayd etilgan: `README.md` mazmuni, arxitektura tavsifi, muhit o'zgaruvchilari va start buyruqlari yaxshi bo'lsa-da, GitHub repozitoriyning o'zida hali **`backend/`, `frontend/` va `telegram_bot/` kod fayllari hamda migratsiyalar** yo'q va commitlar faqat 2 ta.
 
+Tekshiruvda faqat `README.md` emas, repozitoriy ichidagi **haqiqiy fayllar va commit tarixi** baholanadi. Quyida buni tez va tartibli hal qilish uchun aniq harakat ketma-ketligi berilgan.
+
+---
+
+### 1. Repozitoriy ichida bo'lishi shart bo'lgan fayllar
+
+Loyiha ildizida `README.md` bilan bir qatorda quyidagi papka va fayllar haqiqiy kod bilan turishi kerak:
+
+* **Backend (`backend/`):**
+* `backend/manage.py`, `backend/requirements.txt`
+* `backend/studymate_project/settings.py`, `urls.py`, `wsgi.py`
+* `backend/tasks/models.py` (`Token`, `Topshiriq`, `Profile`)
+* `backend/tasks/decorators.py` (`token_talab_qilish`)
+* `backend/tasks/views.py`, `backend/tasks/urls.py`, `backend/tasks/tests.py`
+* `backend/tasks/management/commands/send_reminders.py`
+* `backend/tasks/migrations/0001_initial.py` (va keyingi migratsiyalar)
+
+
+* **Frontend (`frontend/`):**
+* `frontend/package.json`
+* `frontend/src/api/client.js`, `frontend/src/App.jsx`
+* `frontend/src/components/LoginForm.jsx`, `frontend/src/components/RegisterForm.jsx`
+
+
+* **Telegram Bot (`telegram_bot/`):**
+* `telegram_bot/bot.py` (`django.setup()` model importlaridan oldin chaqirilgan)
+
+
+
+---
+
+### 2. Migratsiyalarni yaratish va `.gitignore` tekshiruvi
+
+1. `backend/tasks/models.py` tayyor bo'lgach, migratsiya yarating:
+```bash
+cd backend
+python manage.py makemigrations
+cd ..
+
+```
+
+
+2. `backend/tasks/migrations/0001_initial.py` fayli yaratilganiga ishonch hosil qiling.
+3. `.gitignore` faylida `migrations/`, `*.jsx`, `*.js` yoki `bot.py` tasodifan yopib qo'yilmaganini tekshiring (faqat `.venv/`, `__pycache__/`, `node_modules/`, `dist/`, `.env`, `*.sqlite3` istisno qilinsin).
+
+---
+
+### 3. Commitlarni modul bo'yicha alohida ajratib push qilish
+
+Barcha fayllarni bitta urinishda emas, har bir modul bo'yicha alohida commit qiling:
+
+```bash
+git add backend/tasks/models.py backend/tasks/migrations/
+git commit -m "feat(models): add Token, Topshiriq, and Profile models and migrations"
+
+git add backend/tasks/decorators.py backend/tasks/views.py backend/tasks/urls.py
+git commit -m "feat(api): add auth endpoints, token decorator, and user-scoped tasks"
+
+git add backend/tasks/management/ backend/studymate_project/ backend/requirements.txt backend/tasks/tests.py backend/manage.py
+git commit -m "feat(backend): add reminder command, settings, tests, and dependencies"
+
+git add telegram_bot/bot.py
+git commit -m "feat(bot): add Telegram bot with django.setup(), /link, and /topshiriqlar"
+
+git add frontend/
+git commit -m "feat(frontend): add login, registration, task management, and token client"
+
+git add README.md .gitignore
+git commit -m "chore: update README and gitignore for full repository structure"
+
+git log --oneline -n 8
+git push origin main
+
+```
+
+Push qilgach, GitHub repozitoriy sahifasida `backend/`, `frontend/`, `telegram_bot/` va `README.md` papka/fayllari hamda kamida 6–8 ta mantiqiy commit ko'rinayotganini tekshiring.
 ```
 
 ---
