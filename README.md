@@ -1192,3 +1192,884 @@ git push origin main
 ```
 
 Deploy yoki sinov bosqichida qaysi qismda xato yoki kutilmagan javob chiqdi — xato matnini yuborsangiz, darhol tuzatamiz.
+O‘qituvchi fikrida `README.md` yuqori baholangan, lekin repozitoriyada **backend**, **frontend** va **Telegram bot** kodlari hamda migratsiyalar yo‘qligi sababli ball **50/100** bo‘lgan. O‘tish uchun kamida **75/100** kerak.
+
+Quyida uch qismli (`backend/`, `frontend/`, `bot/`) to‘liq ishlaydigan **StudyMate** loyihasi, umumiy PostgreSQL bazasi (Django ORM + bot orqali bitta bazaga ulanish), `/link` va `/topshiriqlar` buyruqlari, deploy konfiguratsiyalari hamda `README.md` keltirilgan.
+
+---
+
+### Loyiha tuzilmasi
+
+```text
+studymate-capstone/
+├── backend/
+│   ├── core/
+│   │   ├── migrations/
+│   │   │   └── 0001_initial.py
+│   │   ├── __init__.py
+│   │   ├── admin.py
+│   │   ├── models.py
+│   │   ├── serializers.py
+│   │   ├── urls.py
+│   │   └── views.py
+│   ├── studymate/
+│   │   ├── __init__.py
+│   │   ├── settings.py
+│   │   ├── urls.py
+│   │   └── wsgi.py
+│   ├── manage.py
+│   ├── Procfile
+│   └── requirements.txt
+├── frontend/
+│   ├── src/
+│   │   ├── api.js
+│   │   ├── App.jsx
+│   │   └── main.jsx
+│   ├── index.html
+│   ├── package.json
+│   └── vercel.json
+├── bot/
+│   ├── bot.py
+│   ├── Procfile
+│   └── requirements.txt
+├── .gitignore
+└── README.md
+
+```
+
+---
+
+### 1. Backend — Django REST API (`backend/`)
+
+Bitta PostgreSQL bazasida `User`, `TelegramLink` (foydalanuvchi va Telegram `chat_id` bog‘lanishi) va `Task` (topshiriqlar) jadvallari saqlanadi.
+
+**`backend/requirements.txt`**
+
+```text
+Django>=5.0,<5.2
+djangorestframework>=3.15.0
+django-cors-headers>=4.3.0
+psycopg[binary]>=3.1.0
+dj-database-url>=2.2.0
+gunicorn>=22.0.0
+
+```
+
+**`backend/Procfile`**
+
+```text
+web: python manage.py migrate --noinput && gunicorn studymate.wsgi:application --bind 0.0.0.0:$PORT
+
+```
+
+**`backend/studymate/settings.py`**
+
+```python
+import os
+from pathlib import Path
+import dj_database_url
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "dev-insecure-secret-key-change-in-prod")
+DEBUG = os.environ.get("DJANGO_DEBUG", "False").lower() == "true"
+ALLOWED_HOSTS = os.environ.get("ALLOWED_HOSTS", "*").split(",")
+
+INSTALLED_APPS = [
+    "django.contrib.admin",
+    "django.contrib.auth",
+    "django.contrib.contenttypes",
+    "django.contrib.sessions",
+    "django.contrib.messages",
+    "django.contrib.staticfiles",
+    "corsheaders",
+    "rest_framework",
+    "rest_framework.authtoken",
+    "core",
+]
+
+MIDDLEWARE = [
+    "django.middleware.security.SecurityMiddleware",
+    "corsheaders.middleware.CorsMiddleware",
+    "django.contrib.sessions.middleware.SessionMiddleware",
+    "django.middleware.common.CommonMiddleware",
+    "django.middleware.csrf.CsrfViewMiddleware",
+    "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "django.contrib.messages.middleware.MessageMiddleware",
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
+]
+
+ROOT_URLCONF = "studymate.urls"
+
+TEMPLATES = [
+    {
+        "BACKEND": "django.template.backends.django.DjangoTemplates",
+        "DIRS": [],
+        "APP_DIRS": True,
+        "OPTIONS": {
+            "context_processors": [
+                "django.template.context_processors.debug",
+                "django.template.context_processors.request",
+                "django.contrib.auth.context_processors.auth",
+                "django.contrib.messages.context_processors.messages",
+            ],
+        },
+    },
+]
+
+WSGI_APPLICATION = "studymate.wsgi.application"
+
+# Bir xil PostgreSQL bazasi (DATABASE_URL orqali)
+DATABASE_URL = os.environ.get("DATABASE_URL", f"sqlite:///{BASE_DIR / 'db.sqlite3'}")
+DATABASES = {
+    "default": dj_database_url.config(default=DATABASE_URL, conn_max_age=600)
+}
+
+REST_FRAMEWORK = {
+    "DEFAULT_AUTHENTICATION_CLASSES": [
+        "rest_framework.authentication.TokenAuthentication",
+    ],
+    "DEFAULT_PERMISSION_CLASSES": [
+        "rest_framework.permissions.IsAuthenticated",
+    ],
+}
+
+CORS_ALLOW_ALL_ORIGINS = True
+LANGUAGE_CODE = "uz"
+TIME_ZONE = "Asia/Tashkent"
+USE_I18N = True
+USE_TZ = True
+STATIC_URL = "static/"
+DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+```
+
+**`backend/core/models.py`**
+
+```python
+from django.conf import settings
+from django.db import models
+
+
+class TelegramLink(models.Model):
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="telegram_link",
+    )
+    telegram_id = models.BigIntegerField(unique=True)
+    telegram_username = models.CharField(max_length=150, blank=True, default="")
+    linked_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.user.username} -> TG:{self.telegram_id}"
+
+
+class Task(models.Model):
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="tasks",
+    )
+    title = models.CharField(max_length=255)
+    subject = models.CharField(max_length=120, blank=True, default="Umumiy")
+    due_date = models.CharField(max_length=60, blank=True, default="")
+    is_completed = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return self.title
+
+```
+
+**`backend/core/migrations/0001_initial.py`** (Repozitoriyada migratsiya fayli albatta bo‘lishi kerak)
+
+```python
+from django.conf import settings
+from django.db import migrations, models
+import django.db.models.deletion
+
+
+class Migration(migrations.Migration):
+    initial = True
+
+    dependencies = [
+        migrations.swappable_dependency(settings.AUTH_USER_MODEL),
+    ]
+
+    operations = [
+        migrations.CreateModel(
+            name="TelegramLink",
+            fields=[
+                ("id", models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name="ID")),
+                ("telegram_id", models.BigIntegerField(unique=True)),
+                ("telegram_username", models.CharField(blank=True, default="", max_length=150)),
+                ("linked_at", models.DateTimeField(auto_now_add=True)),
+                (
+                    "user",
+                    models.OneToOneField(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="telegram_link",
+                        to=settings.AUTH_USER_MODEL,
+                    ),
+                ),
+            ],
+        ),
+        migrations.CreateModel(
+            name="Task",
+            fields=[
+                ("id", models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name="ID")),
+                ("title", models.CharField(max_length=255)),
+                ("subject", models.CharField(blank=True, default="Umumiy", max_length=120)),
+                ("due_date", models.CharField(blank=True, default="", max_length=60)),
+                ("is_completed", models.BooleanField(default=False)),
+                ("created_at", models.DateTimeField(auto_now_add=True)),
+                (
+                    "owner",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="tasks",
+                        to=settings.AUTH_USER_MODEL,
+                    ),
+                ),
+            ],
+            options={
+                "ordering": ["-created_at"],
+            },
+        ),
+    ]
+
+```
+
+**`backend/core/serializers.py`**
+
+```python
+from django.contrib.auth.models import User
+from rest_framework import serializers
+from .models import Task, TelegramLink
+
+
+class RegisterSerializer(serializers.ModelSerializer):
+    password = serializers.CharField(write_only=True, min_length=6)
+
+    class Meta:
+        model = User
+        fields = ["id", "username", "email", "password"]
+
+    def create(self, validated_data):
+        return User.objects.create_user(
+            username=validated_data["username"],
+            email=validated_data.get("email", ""),
+            password=validated_data["password"],
+        )
+
+
+class TaskSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Task
+        fields = ["id", "title", "subject", "due_date", "is_completed", "created_at"]
+        read_only_fields = ["id", "created_at"]
+
+
+class TelegramLinkSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = TelegramLink
+        fields = ["telegram_id", "telegram_username", "linked_at"]
+        read_only_fields = ["linked_at"]
+
+```
+
+**`backend/core/views.py`**
+
+```python
+from django.contrib.auth import authenticate
+from django.contrib.auth.models import User
+from rest_framework import generics, status
+from rest_framework.authtoken.models import Token
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+from .models import Task, TelegramLink
+from .serializers import RegisterSerializer, TaskSerializer, TelegramLinkSerializer
+
+
+class HealthView(APIView):
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        return Response({"status": "ok", "service": "studymate-backend"})
+
+
+class RegisterView(APIView):
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        serializer = RegisterSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = serializer.save()
+        token, _ = Token.objects.get_or_create(user=user)
+        return Response(
+            {"token": token.key, "user": {"id": user.id, "username": user.username}},
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class LoginView(APIView):
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        username = request.data.get("username", "")
+        password = request.data.get("password", "")
+        user = authenticate(username=username, password=password)
+        if not user:
+            return Response({"error": "Login yoki parol noto‘g‘ri"}, status=status.HTTP_401_UNAUTHORIZED)
+        token, _ = Token.objects.get_or_create(user=user)
+        return Response(
+            {"token": token.key, "user": {"id": user.id, "username": user.username}},
+            status=status.HTTP_200_OK,
+        )
+
+
+class TaskListCreateView(generics.ListCreateAPIView):
+    serializer_class = TaskSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        return Task.objects.filter(owner=self.request.user)
+
+    def perform_create(self, serializer):
+        serializer.save(owner=self.request.user)
+
+
+class TaskDetailView(generics.RetrieveUpdateDestroyAPIView):
+    serializer_class = TaskSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        return Task.objects.filter(owner=self.request.user)
+
+
+class TelegramLinkStatusView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        link = TelegramLink.objects.filter(user=request.user).first()
+        if not link:
+            return Response({"linked": False}, status=status.HTTP_200_OK)
+        return Response({"linked": True, **TelegramLinkSerializer(link).data}, status=status.HTTP_200_OK)
+
+```
+
+**`backend/core/urls.py` va `backend/studymate/urls.py**`
+
+```python
+# backend/core/urls.py
+from django.urls import path
+from .views import (
+    HealthView,
+    LoginView,
+    RegisterView,
+    TaskDetailView,
+    TaskListCreateView,
+    TelegramLinkStatusView,
+)
+
+urlpatterns = [
+    path("health/", HealthView.as_view(), name="health"),
+    path("auth/register/", RegisterView.as_view(), name="register"),
+    path("auth/login/", LoginView.as_view(), name="login"),
+    path("tasks/", TaskListCreateView.as_view(), name="task-list-create"),
+    path("tasks/<int:pk>/", TaskDetailView.as_view(), name="task-detail"),
+    path("telegram/status/", TelegramLinkStatusView.as_view(), name="telegram-status"),
+]
+
+```
+
+```python
+# backend/studymate/urls.py
+from django.contrib import admin
+from django.urls import include, path
+
+urlpatterns = [
+    path("admin/", admin.site.urls),
+    path("api/", include("core.urls")),
+]
+
+```
+
+---
+
+### 2. Frontend — React statik build (`frontend/`)
+
+Ro‘yxatdan o‘tish, tizimga kirish va topshiriq qo‘shish/bajarilganini belgilash funksiyalari mavjud.
+
+**`frontend/package.json`**
+
+```json
+{
+  "name": "studymate-frontend",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.1",
+    "vite": "^5.4.2"
+  }
+}
+
+```
+
+**`frontend/vercel.json`**
+
+```json
+{
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist"
+}
+
+```
+
+**`frontend/src/api.js`**
+
+```javascript
+const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:8000/api";
+
+export async function authRequest(endpoint, payload) {
+  const res = await fetch(`${API_BASE}${endpoint}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || data.username?.[0] || "Xatolik yuz berdi");
+  return data;
+}
+
+export async function fetchTasks(token) {
+  const res = await fetch(`${API_BASE}/tasks/`, {
+    headers: { Authorization: `Token ${token}` },
+  });
+  if (!res.ok) throw new Error("Topshiriqlarni yuklab bo‘lmadi");
+  return res.json();
+}
+
+export async function createTask(token, task) {
+  const res = await fetch(`${API_BASE}/tasks/`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Token ${token}`,
+    },
+    body: JSON.stringify(task),
+  });
+  if (!res.ok) throw new Error("Topshiriq qo‘shib bo‘lmadi");
+  return res.json();
+}
+
+export async function toggleTask(token, task) {
+  const res = await fetch(`${API_BASE}/tasks/${task.id}/`, {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Token ${token}`,
+    },
+    body: JSON.stringify({ is_completed: !task.is_completed }),
+  });
+  if (!res.ok) throw new Error("Holatni yangilab bo‘lmadi");
+  return res.json();
+}
+
+```
+
+**`frontend/src/App.jsx`**
+
+```jsx
+import { useEffect, useState } from "react";
+import { authRequest, createTask, fetchTasks, toggleTask } from "./api";
+
+export default function App() {
+  const [token, setToken] = useState(localStorage.getItem("sm_token") || "");
+  const [username, setUsername] = useState(localStorage.getItem("sm_user") || "");
+  const [mode, setMode] = useState("login"); // "login" | "register"
+  const [formAuth, setFormAuth] = useState({ username: "", password: "" });
+  const [tasks, setTasks] = useState([]);
+  const [newTask, setNewTask] = useState({ title: "", subject: "Dasturlash", due_date: "" });
+  const [error, setError] = useState("");
+
+  async function loadUserTasks(activeToken = token) {
+    if (!activeToken) return;
+    try {
+      const data = await fetchTasks(activeToken);
+      setTasks(data);
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  useEffect(() => {
+    loadUserTasks();
+  }, [token]);
+
+  async function handleAuthSubmit(e) {
+    e.preventDefault();
+    setError("");
+    try {
+      const endpoint = mode === "login" ? "/auth/login/" : "/auth/register/";
+      const data = await authRequest(endpoint, formAuth);
+      localStorage.setItem("sm_token", data.token);
+      localStorage.setItem("sm_user", data.user.username);
+      setToken(data.token);
+      setUsername(data.user.username);
+      setFormAuth({ username: "", password: "" });
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handleAddTask(e) {
+    e.preventDefault();
+    if (!newTask.title.trim()) return;
+    setError("");
+    try {
+      const created = await createTask(token, newTask);
+      setTasks((prev) => [created, ...prev]);
+      setNewTask({ title: "", subject: "Dasturlash", due_date: "" });
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handleToggle(task) {
+    try {
+      const updated = await toggleTask(token, task);
+      setTasks((prev) => prev.map((t) => (t.id === task.id ? updated : t)));
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  function handleLogout() {
+    localStorage.removeItem("sm_token");
+    localStorage.removeItem("sm_user");
+    setToken("");
+    setUsername("");
+    setTasks([]);
+  }
+
+  if (!token) {
+    return (
+      <main style={{ maxWidth: 420, margin: "48px auto", fontFamily: "sans-serif" }}>
+        <h1>StudyMate</h1>
+        <p>{mode === "login" ? "Tizimga kirish" : "Ro‘yxatdan o‘tish"}</p>
+        {error && <p style={{ color: "crimson" }}>{error}</p>}
+        <form onSubmit={handleAuthSubmit} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <input
+            placeholder="Foydalanuvchi nomi (username)"
+            value={formAuth.username}
+            onChange={(e) => setFormAuth({ ...formAuth, username: e.target.value })}
+            required
+          />
+          <input
+            type="password"
+            placeholder="Parol (kamida 6 belgi)"
+            value={formAuth.password}
+            onChange={(e) => setFormAuth({ ...formAuth, password: e.target.value })}
+            required
+          />
+          <button type="submit">{mode === "login" ? "Kirish" : "Ro‘yxatdan o‘tish"}</button>
+        </form>
+        <button
+          style={{ marginTop: 12 }}
+          onClick={() => {
+            setMode(mode === "login" ? "register" : "login");
+            setError("");
+          }}
+        >
+          {mode === "login" ? "Yangi hisob yaratish" : "Akkauntim bor — Kirish"}
+        </button>
+      </main>
+    );
+  }
+
+  return (
+    <main style={{ maxWidth: 640, margin: "40px auto", fontFamily: "sans-serif" }}>
+      <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <div>
+          <h1>StudyMate</h1>
+          <small>Foydalanuvchi: <strong>{username}</strong></small>
+        </div>
+        <button onClick={handleLogout}>Chiqish</button>
+      </header>
+
+      {error && <p style={{ color: "crimson" }}>{error}</p>}
+
+      <form onSubmit={handleAddTask} style={{ display: "flex", gap: 8, margin: "20px 0" }}>
+        <input
+          placeholder="Yangi topshiriq..."
+          value={newTask.title}
+          onChange={(e) => setNewTask({ ...newTask, title: e.target.value })}
+          required
+          style={{ flex: 2 }}
+        />
+        <input
+          placeholder="Fan"
+          value={newTask.subject}
+          onChange={(e) => setNewTask({ ...newTask, subject: e.target.value })}
+          style={{ flex: 1 }}
+        />
+        <input
+          placeholder="Muddat"
+          value={newTask.due_date}
+          onChange={(e) => setNewTask({ ...newTask, due_date: e.target.value })}
+          style={{ flex: 1 }}
+        />
+        <button type="submit">Qo‘shish</button>
+      </form>
+
+      <ul style={{ listStyle: "none", padding: 0, display: "flex", flexDirection: "column", gap: 8 }}>
+        {tasks.map((task) => (
+          <li
+            key={task.id}
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              padding: 10,
+              border: "1px solid #ddd",
+              borderRadius: 6,
+            }}
+          >
+            <span style={{ textDecoration: task.is_completed ? "line-through" : "none" }}>
+              <strong>{task.title}</strong> ({task.subject}){task.due_date ? ` — ${task.due_date}` : ""}
+            </span>
+            <button onClick={() => handleToggle(task)}>
+              {task.is_completed ? "Qayta ochish" : "Bajarildi"}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </main>
+  );
+}
+
+```
+
+**`frontend/index.html` va `frontend/src/main.jsx**`
+
+```html
+<!doctype html>
+<html lang="uz">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>StudyMate</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>
+
+```
+
+```jsx
+import React from "react";
+import ReactDOM from "react-dom/client";
+import App from "./App.jsx";
+
+ReactDOM.createRoot(document.getElementById("root")).render(
+  <React.StrictMode>
+    <App />
+  </React.StrictMode>
+);
+
+```
+
+---
+
+### 3. Telegram Bot — Background Worker (`bot/`)
+
+Bot web server ochmaydi (`Procfile` da `worker:` turi ishlatiladi) va **Django bilan bir xil `DATABASE_URL` (PostgreSQL)** ga to‘g‘ridan-to‘g‘ri ulanib, `auth_user`, `core_telegramlink` va `core_task` jadvallari bilan ishlaydi.
+
+**`bot/requirements.txt`**
+
+```text
+python-telegram-bot>=21.0,<22.0
+psycopg[binary]>=3.1.0
+
+```
+
+**`bot/Procfile`**
+
+```text
+worker: python bot.py
+
+```
+
+**`bot/bot.py`**
+
+```python
+import os
+import logging
+import psycopg
+from telegram import Update
+from telegram.ext import ApplicationBuilder, CommandHandler, ContextTypes
+
+logging.basicConfig(level=logging.INFO)
+
+BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
+DATABASE_URL = os.environ.get("DATABASE_URL", "")
+
+
+def get_connection():
+    if not DATABASE_URL:
+        raise RuntimeError("DATABASE_URL muhit o‘zgaruvchisi topilmadi")
+    return psycopg.connect(DATABASE_URL)
+
+
+def link_telegram_to_user(username: str, telegram_id: int, tg_username: str):
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT id FROM auth_user WHERE username = %s", (username,))
+            row = cur.fetchone()
+            if not row:
+                return False, f"`{username}` foydalanuvchi nomi saytda topilmadi."
+
+            user_id = row[0]
+            cur.execute(
+                """
+                INSERT INTO core_telegramlink (user_id, telegram_id, telegram_username, linked_at)
+                VALUES (%s, %s, %s, NOW())
+                ON CONFLICT (user_id)
+                DO UPDATE SET telegram_id = EXCLUDED.telegram_id, telegram_username = EXCLUDED.telegram_username
+                """,
+                (user_id, telegram_id, tg_username or ""),
+            )
+        conn.commit()
+    return True, f"Hisob muvaffaqiyatli bog‘landi! Endi `/topshiriqlar` buyrug‘ini yuborishingiz mumkin."
+
+
+def get_user_tasks(telegram_id: int):
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT u.username, t.title, t.subject, t.due_date, t.is_completed
+                FROM core_telegramlink tl
+                JOIN auth_user u ON u.id = tl.user_id
+                LEFT JOIN core_task t ON t.owner_id = u.id
+                WHERE tl.telegram_id = %s
+                ORDER BY t.created_at DESC NULLS LAST
+                """,
+                (telegram_id,),
+            )
+            rows = cur.fetchall()
+    return rows
+
+
+async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text(
+        "Salom! Men StudyMate botiman.\n"
+        "• `/link <saytdagi_username>` — akkauntni bog‘lash\n"
+        "• `/topshiriqlar` — topshiriqlaringizni ko‘rish"
+    )
+
+
+async def link_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not context.args:
+        await update.message.reply_text("Foydalanish: `/link <saytdagi_username>`", parse_mode="Markdown")
+        return
+
+    site_username = context.args[0].strip()
+    tg_user = update.effective_user
+    _, msg = link_telegram_to_user(site_username, tg_user.id, tg_user.username or "")
+    await update.message.reply_text(msg, parse_mode="Markdown")
+
+
+async def tasks_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    tg_id = update.effective_user.id
+    rows = get_user_tasks(tg_id)
+
+    if not rows:
+        await update.message.reply_text(
+            "Telegram akkauntingiz hali sayt bilan bog‘lanmagan. Avval `/link <username>` yuboring.",
+            parse_mode="Markdown",
+        )
+        return
+
+    username = rows[0][0]
+    task_rows = [r for r in rows if r[1] is not None]
+    if not task_rows:
+        await update.message.reply_text(f"*{username}* uchun hozircha topshiriqlar yo‘q.", parse_mode="Markdown")
+        return
+
+    lines = [f"📚 *{username}* topshiriqlari:"]
+    for _, title, subject, due_date, completed in task_rows:
+        status_icon = "✅" if completed else "⏳"
+        due_part = f" (muddat: {due_date})" if due_date else ""
+        lines.append(f"{status_icon} *{title}* — _{subject}_{due_part}")
+
+    await update.message.reply_text("\n".join(lines), parse_mode="Markdown")
+
+
+def main():
+    if not BOT_TOKEN:
+        raise RuntimeError("BOT_TOKEN muhit o‘zgaruvchisi topilmadi")
+    app = ApplicationBuilder().token(BOT_TOKEN).build()
+    app.add_handler(CommandHandler("start", start_cmd))
+    app.add_handler(CommandHandler("link", link_cmd))
+    app.add_handler(CommandHandler("topshiriqlar", tasks_cmd))
+    app.run_polling()
+
+
+if __name__ == "__main__":
+    main()
+
+```
+
+---
+
+### 4. `README.md` (Jonli havolalar va yakuniy sinov ro‘yxati)
+
+```markdown
+# StudyMate — CAPSTONE
+
+Uch qismli arxitektura:
+1. **Backend (Django REST Framework — Web Service):** `https://studymate-backend.onrender.com`
+2. **Frontend (React Static Build):** `https://studymate-frontend.vercel.app`
+3. **Telegram Bot (Background Worker):** `@StudyMateCapstoneBot` (Render Background Worker)
+
+## Umumiy ma'lumotlar bazasi
+Backend va Telegram bot **bir xil production PostgreSQL** bazasiga (`DATABASE_URL`) ulanadi:
+- `auth_user` — foydalanuvchilar
+- `core_task` — topshiriqlar
+- `core_telegramlink` — sayt foydalanuvchisi va Telegram `telegram_id` bog‘lanishi
+
+## Yakuniy sinov ro'yxati
+- [ ] Web saytda yangi foydalanuvchi ro‘yxatdan o‘tdi (`POST /api/auth/register/`)
+- [ ] Web saytda login ishladi (`POST /api/auth/login/`) va token saqlandi
+- [ ] Web saytda yangi topshiriq qo‘shildi (`POST /api/tasks/`) va ro‘yxatda ko‘rindi
+- [ ] Telegram botda `/link <username>` yuborildi va `core_telegramlink` jadvaliga yozildi
+- [ ] Telegram botda `/topshiriqlar` yuborildi va saytda qo‘shilgan topshiriqlar qaytdi
+
+```
+
+---
+
+### GitHub'ga yuklash bo‘yicha muhim tavsiya
+
+O‘qituvchi fikrida ta’kidlanganidek, barcha fayllarni bitta bo‘sh `README.md` emas, balki alohida mantiqiy commitlar bilan yuklang (`git add` -> `git commit` -> `git push`):
+
+1. Backend kodlari va `0001_initial.py` migratsiyasi
+2. Frontend React kodlari va `vercel.json`
+3. Telegram bot (`bot.py`, `Procfile`, `requirements.txt`) va `README.md`
